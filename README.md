@@ -90,7 +90,10 @@ choose **Exit** there to terminate the application.
 
 LaTeX rendering uses the system `latex` executable. Separate outline contours
 in a glyph are joined because the Fourier animation represents a single
-continuous curve.
+continuous curve. Bezier curves are subdivided before resampling; adjust
+`LATEX_CURVE_SUBDIVISIONS` in `src/main.py` to increase outline smoothness.
+`LATEX_SAMPLE_COUNT` controls Fourier sampling density, but increasing it
+alone cannot restore detail lost while flattening the glyph curves.
 
 The animated view provides:
 

@@ -6,10 +6,15 @@ import numpy as np
 from scipy.fft import fft, fftfreq
 import matplotlib.pyplot as plt
 from matplotlib.patches import Circle
+from matplotlib.path import Path
 from matplotlib.textpath import TextPath
 from matplotlib.widgets import Button, CheckButtons, Slider
 from drawFigure import draw_shape, resample_by_arclength
 
+MAX_N = 200  # 100 Default
+MAX_SPEED = 20  # 5 Default
+LATEX_SAMPLE_COUNT = 1000
+LATEX_CURVE_SUBDIVISIONS = 32
 
 EPICYCLE_DTYPE = np.dtype(
     [
@@ -21,9 +26,31 @@ EPICYCLE_DTYPE = np.dtype(
 )
 
 
+def _flatten_text_path(text_path: TextPath) -> list[np.ndarray]:
+    """Convert closed Bezier contours to finely subdivided polylines."""
+    polygons: list[np.ndarray] = []
+    polygon: list[np.ndarray] = []
+    for segment, code in text_path.iter_bezier():
+        if code == Path.MOVETO:
+            polygon = [segment.control_points[0]]
+        elif code == Path.LINETO and polygon:
+            polygon.append(segment.control_points[-1])
+        elif code in (Path.CURVE3, Path.CURVE4) and polygon:
+            polygon.extend(
+                segment.point_at_t(step / LATEX_CURVE_SUBDIVISIONS)
+                for step in range(1, LATEX_CURVE_SUBDIVISIONS + 1)
+            )
+        elif code == Path.CLOSEPOLY and polygon:
+            if not np.array_equal(polygon[-1], polygon[0]):
+                polygon.append(polygon[0])
+            polygons.append(np.asarray(polygon))
+            polygon = []
+    return polygons
+
+
 def create_latex_shape(
     expression: str,
-    sample_count: int = 1000,
+    sample_count: int = LATEX_SAMPLE_COUNT,
 ) -> np.ndarray:
     """Create complex samples from the outline of a LaTeX math expression."""
     if not expression.strip():
@@ -32,7 +59,7 @@ def create_latex_shape(
     text_path = TextPath((0, 0), f"${expression}$", size=1, usetex=True)
     polygons = [
         polygon
-        for polygon in text_path.to_polygons(closed_only=True)
+        for polygon in _flatten_text_path(text_path)
         if len(polygon) >= 2
     ]
     if not polygons:
@@ -125,7 +152,7 @@ def quick_render(samples: np.ndarray | None = None) -> None:
     if samples is None:
         return
 
-    maximum_n = min(100, samples.size)
+    maximum_n = min(MAX_N, samples.size)
     initial_n = min(20, maximum_n)
     reconstructed = recreate_shape(samples, initial_n)
 
@@ -254,7 +281,7 @@ def animate_shape(samples: np.ndarray | None = None) -> None:
         return
 
     sample_count = samples.size
-    maximum_n = min(100, sample_count)
+    maximum_n = min(MAX_N, sample_count)
     initial_n = min(20, maximum_n)
     epicycles = generate_epicycles(samples, initial_n)
     frame_position = 0.0
@@ -400,7 +427,7 @@ def animate_shape(samples: np.ndarray | None = None) -> None:
         speed_slider_axes,
         "Speed",
         valmin=0.1,
-        valmax=5.0,
+        valmax=MAX_SPEED,
         valinit=1.0,
     )
     play_button_axes = figure.add_axes((0.02, 0.06, 0.1, 0.06))
