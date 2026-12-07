@@ -1,11 +1,14 @@
 import argparse
+import tkinter as tk
+from tkinter import messagebox, ttk
 
 import numpy as np
 from scipy.fft import fft, fftfreq
 import matplotlib.pyplot as plt
 from matplotlib.patches import Circle
+from matplotlib.textpath import TextPath
 from matplotlib.widgets import Button, CheckButtons, Slider
-from src.drawFigure import draw_shape
+from drawFigure import draw_shape, resample_by_arclength
 
 
 EPICYCLE_DTYPE = np.dtype(
@@ -16,6 +19,39 @@ EPICYCLE_DTYPE = np.dtype(
         ("frequency", np.float64),
     ]
 )
+
+
+def create_latex_shape(
+    expression: str,
+    sample_count: int = 1000,
+) -> np.ndarray:
+    """Create complex samples from the outline of a LaTeX math expression."""
+    if not expression.strip():
+        raise ValueError("the LaTeX expression must not be empty")
+
+    text_path = TextPath((0, 0), f"${expression}$", size=1, usetex=True)
+    polygons = [
+        polygon
+        for polygon in text_path.to_polygons(closed_only=True)
+        if len(polygon) >= 2
+    ]
+    if not polygons:
+        raise ValueError("the LaTeX expression has no drawable outline")
+
+    outline = np.concatenate(polygons)
+    minimum = np.min(outline, axis=0)
+    maximum = np.max(outline, axis=0)
+    extent = float(np.max(maximum - minimum))
+    if extent == 0:
+        raise ValueError("the LaTeX expression has no drawable outline")
+
+    outline = (outline - (minimum + maximum) / 2) * (600 / extent)
+    points = [(float(x), float(y)) for x, y in outline]
+    return resample_by_arclength(
+        points,
+        sample_count=sample_count,
+        closed=True,
+    )
 
 
 def generate_epicycles(shape: np.ndarray, n: int) -> np.ndarray:
@@ -83,8 +119,9 @@ def recreate_shape(shape: np.ndarray, n: int) -> np.ndarray:
     )
 
 
-def quick_render() -> None:
-    samples = draw_shape()
+def quick_render(samples: np.ndarray | None = None) -> None:
+    if samples is None:
+        samples = draw_shape()
     if samples is None:
         return
 
@@ -210,8 +247,9 @@ def quick_render() -> None:
     plt.show()
 
 
-def animate_shape() -> None:
-    samples = draw_shape()
+def animate_shape(samples: np.ndarray | None = None) -> None:
+    if samples is None:
+        samples = draw_shape()
     if samples is None:
         return
 
@@ -440,6 +478,115 @@ def animate_shape() -> None:
     plt.show()
 
 
+def show_menu(
+    initial_quick: bool = False,
+) -> tuple[str | None, str, bool]:
+    """Show the shape-selection window and return the user's choice."""
+    root = tk.Tk()
+    root.title("Fourier Epicycle")
+    root.resizable(False, False)
+
+    frame = ttk.Frame(root, padding=20)
+    frame.grid(sticky="nsew")
+    ttk.Label(
+        frame,
+        text="Fourier Epicycle",
+        font=("TkDefaultFont", 16, "bold"),
+    ).grid(row=0, column=0, sticky="w")
+    ttk.Label(
+        frame,
+        text="Choose a curve to explore with Fourier epicycles.",
+    ).grid(row=1, column=0, sticky="w", pady=(2, 14))
+
+    selection: tuple[str | None, str, bool] = (
+        None,
+        "",
+        initial_quick,
+    )
+    quick_mode = tk.BooleanVar(root, value=initial_quick)
+
+    def select(mode: str, expression: str = "") -> None:
+        nonlocal selection
+        expression = expression.strip()
+        if mode == "latex" and not expression:
+            messagebox.showwarning(
+                "LaTeX expression required",
+                "Enter a LaTeX expression to render.",
+                parent=root,
+            )
+            return
+        selection = (mode, expression, quick_mode.get())
+        root.destroy()
+
+    def submit_latex(_event: tk.Event) -> None:
+        del _event
+        select("latex", latex_entry.get())
+
+    draw_frame = ttk.LabelFrame(frame, text="Draw a shape", padding=12)
+    draw_frame.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+    ttk.Label(
+        draw_frame,
+        text="Sketch a curve in the drawing window.",
+    ).grid(row=0, column=0, sticky="w")
+    ttk.Button(
+        draw_frame,
+        text="Draw a shape",
+        command=lambda: select("draw"),
+    ).grid(row=0, column=1, padx=(16, 0))
+
+    latex_frame = ttk.LabelFrame(frame, text="Use LaTeX", padding=12)
+    latex_frame.grid(row=3, column=0, sticky="ew")
+    latex_entry = ttk.Entry(latex_frame, width=34)
+    latex_entry.grid(row=0, column=0, sticky="ew")
+    ttk.Button(
+        latex_frame,
+        text="Render outline",
+        command=lambda: select("latex", latex_entry.get()),
+    ).grid(row=0, column=1, padx=(8, 0))
+    latex_entry.bind("<Return>", submit_latex)
+
+    footer = ttk.Frame(frame)
+    footer.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+    ttk.Checkbutton(
+        footer,
+        text="Quick render",
+        variable=quick_mode,
+    ).pack(side=tk.LEFT)
+    ttk.Button(
+        footer,
+        text="Exit",
+        command=root.destroy,
+    ).pack(side=tk.RIGHT)
+
+    root.protocol("WM_DELETE_WINDOW", root.destroy)
+    root.mainloop()
+    return selection
+
+
+def run_menu(initial_quick: bool = False) -> None:
+    """Keep presenting the menu after each visualization is closed."""
+    quick_mode = initial_quick
+    while True:
+        mode, expression, quick_mode = show_menu(quick_mode)
+        if mode is None:
+            return
+
+        if mode == "draw":
+            samples = draw_shape()
+        else:
+            try:
+                samples = create_latex_shape(expression)
+            except (RuntimeError, ValueError) as error:
+                messagebox.showerror("LaTeX rendering failed", str(error))
+                continue
+        if samples is None:
+            continue
+        if quick_mode:
+            quick_render(samples)
+        else:
+            animate_shape(samples)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -448,13 +595,38 @@ def main() -> None:
         action="store_true",
         help="render the non-animated reconstruction test",
     )
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "-d",
+        "--draw",
+        action="store_true",
+        help="open the drawing window",
+    )
+    source.add_argument(
+        "-l",
+        "--latex",
+        metavar="EXPRESSION",
+        help=(
+            "draw the outline of a LaTeX math expression instead of a "
+            "freehand curve"
+        ),
+    )
     arguments = parser.parse_args()
 
-    if arguments.quick:
-        quick_render()
+    if arguments.draw:
+        samples = draw_shape()
+    elif arguments.latex is not None:
+        samples = create_latex_shape(arguments.latex)
+    else:
+        run_menu(arguments.quick)
         return
 
-    animate_shape()
+    if samples is not None:
+        if arguments.quick:
+            quick_render(samples)
+        else:
+            animate_shape(samples)
+    run_menu(arguments.quick)
 
 
 if __name__ == "__main__":

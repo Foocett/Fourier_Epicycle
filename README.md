@@ -11,6 +11,7 @@ endpoint reconstructs the original curve.
 ## Features
 
 - Draw one freehand curve in a Tkinter canvas.
+- Generate an outline from a LaTeX math expression with the `-l` option.
 - Optionally close the curve by connecting its final point to its first point.
 - Resample the drawing at uniform arc-length intervals.
 - Compute the strongest complex Fourier components with SciPy's FFT.
@@ -25,6 +26,7 @@ endpoint reconstructs the original curve.
 
 - Python 3.14 or newer
 - Tkinter
+- A LaTeX installation with the `latex` executable (for `-l`/`--latex`)
 - A desktop environment capable of opening Tk and Matplotlib windows
 
 The dependencies are declared in [`pyproject.toml`](./pyproject.toml):
@@ -45,18 +47,50 @@ system.
 
 ## Usage
 
-Start the animated visualization:
+Start the application to open the shape-selection menu:
 
 ```powershell
 uv run python -m src.main
 ```
 
-The drawing window opens first:
+Choose **Draw a shape** to open the drawing window, then:
 
 1. Click and drag to draw one continuous stroke.
 2. Select **Close shape** if the final point should connect to the first.
 3. Select **Clear** to redraw, or **Done** to analyze the curve.
-4. Close the window to cancel.
+
+Alternatively, enter a LaTeX expression without `$` delimiters and choose
+**Render outline**. The **Quick render** checkbox switches from animation to
+the non-animated reconstruction and analysis view. Select **Exit** to close the
+application.
+
+The drawing window can also be opened directly with `-d`:
+
+```powershell
+uv run python -m src.main -d
+```
+
+To animate the outline of a LaTeX math expression instead of opening the
+drawing window, pass the expression without `$` delimiters:
+
+```powershell
+uv run python -m src.main -l '\pi'
+```
+
+For a non-animated view of that outline, combine it with `--quick`:
+
+```powershell
+uv run python -m src.main -q -l '\pi'
+```
+
+Use `-q` with `-d` to quick-render a drawing. With `-q` alone, the menu opens
+with **Quick render** checked. The `-d` and `-l` options cannot be used
+together. After a visualization window closes, the selection menu reopens;
+choose **Exit** there to terminate the application.
+
+LaTeX rendering uses the system `latex` executable. Separate outline contours
+in a glyph are joined because the Fourier animation represents a single
+continuous curve.
 
 The animated view provides:
 
@@ -65,10 +99,11 @@ The animated view provides:
 - **Pause/Play**: stop or resume the animation.
 - **Loop**: restart the animation automatically when it reaches the end.
 
-For a non-animated reconstruction and analysis view, use:
+For a non-animated LaTeX outline, combine `-q` with `-l` as shown above; for a
+drawing, combine it with `-d`:
 
 ```powershell
-uv run python -m src.main --quick
+uv run python -m src.main -d -q
 ```
 
 The quick view permits `N = 0`, while the animated epicycle view requires at
